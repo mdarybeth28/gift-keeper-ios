@@ -28,6 +28,19 @@ struct SignInView: View {
     var body: some View {
         Form {
             Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("🎁 Never lose a gift again.")
+                        .font(.headline)
+                    Text("Gift Keeper keeps what you bought, who it's for, and where you hid it — for Christmas, birthdays, and every day in between.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Premium is $15.99 a year. No ads, ever.")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                }
+                .padding(.vertical, 4)
+            }
+            Section {
                 Picker("Sign in or create account", selection: $tab) {
                     Text("Sign in").tag(Tab.signIn)
                     Text("Create account").tag(Tab.create)
@@ -66,8 +79,7 @@ struct SignInView: View {
                 .keyboardType(.emailAddress)
                 .autocapitalization(.none)
                 .autocorrectionDisabled()
-            SecureField("Password", text: $password)
-                .textContentType(.password)
+            PasswordField(title: "Password", text: $password)
         }
         if let error = session.lastError {
             Section {
@@ -131,10 +143,8 @@ struct SignInView: View {
                 .keyboardType(.emailAddress)
                 .autocapitalization(.none)
                 .autocorrectionDisabled()
-            SecureField("Password (at least 8 characters)", text: $newPassword)
-                .textContentType(.newPassword)
-            SecureField("Type the password again", text: $newPassword2)
-                .textContentType(.newPassword)
+            PasswordField(title: "Password (at least 8 characters)", text: $newPassword, isNew: true)
+            PasswordField(title: "Type the password again", text: $newPassword2, isNew: true)
         }
         if let createError {
             Section {
@@ -200,5 +210,38 @@ struct SignInView: View {
     static func validEmail(_ value: String) -> Bool {
         let pattern = #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#
         return value.range(of: pattern, options: .regularExpression) != nil
+    }
+}
+
+/// A password box with a show/hide eye — the tester-feedback fix
+/// (2026-11-22): let folks check what they typed instead of
+/// guessing which letter went wrong.
+private struct PasswordField: View {
+    let title: String
+    @Binding var text: String
+    var isNew: Bool = false
+
+    @State private var visible = false
+
+    var body: some View {
+        HStack {
+            if visible {
+                TextField(title, text: $text)
+                    .textContentType(isNew ? .newPassword : .password)
+                    .autocapitalization(.none)
+                    .autocorrectionDisabled()
+            } else {
+                SecureField(title, text: $text)
+                    .textContentType(isNew ? .newPassword : .password)
+            }
+            Button {
+                visible.toggle()
+            } label: {
+                Image(systemName: visible ? "eye.slash" : "eye")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(visible ? "Hide password" : "Show password")
+        }
     }
 }
