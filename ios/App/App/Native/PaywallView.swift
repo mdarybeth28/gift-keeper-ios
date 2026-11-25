@@ -52,7 +52,7 @@ struct PaywallView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("🎁 Almost in")
                 .font(.title2).fontWeight(.bold)
-            Text("Gift Keeper is $15.99 a year. No ads, ever. Join below and Gift Keeper lets you in by itself, as soon as your payment finishes.")
+            Text("Gift Keeper is $15.99 a year, or $2.99 a month. No ads, ever. Join below and Gift Keeper lets you in by itself, as soon as your payment finishes.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }

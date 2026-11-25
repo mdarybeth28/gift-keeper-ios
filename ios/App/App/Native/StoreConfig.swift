@@ -29,7 +29,12 @@ enum StoreConfig {
     // MARK: Apple IAP product ID (create in App Store Connect, submission time)
 
     static let yearlyProductID = "com.marybethsfinds.giftkeeper.yearly"
-    static let allProductIDs = [yearlyProductID]
+    /// Monthly door added 2026-11-24 (Mary's call, matching the web
+    /// app's $2.99/month Stripe option): create in App Store Connect
+    /// with EXACTLY this ID, at $2.99/month, in the same
+    /// "Gift Keeper Premium" subscription group as the yearly.
+    static let monthlyProductID = "com.marybethsfinds.giftkeeper.monthly"
+    static let allProductIDs = [yearlyProductID, monthlyProductID]
 
     // MARK: US link-out door (switchable)
 
@@ -37,7 +42,12 @@ enum StoreConfig {
     /// the paywall entirely. US storefront only while true.
     static let linkOutEnabledUS = true
 
-    static let webYearlyURL = URL(string: "https://buy.stripe.com/14A9AT2O26mPfSd8030ZW04")!
+    // The client_reference_id tags checkouts that start from THIS
+    // app, so app sales can be told apart from website sales in
+    // Stripe (added 1.0.3, 2026-11-24). The approval webhook keys
+    // off the checkout email, never this tag, so approvals are
+    // unaffected.
+    static let webYearlyURL = URL(string: "https://buy.stripe.com/14A9AT2O26mPfSd8030ZW04?client_reference_id=ios_app")!
 
     // MARK: Owner account (mirrors the web app's OWNER_EMAIL)
 

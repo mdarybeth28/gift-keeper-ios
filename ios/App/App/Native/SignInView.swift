@@ -34,7 +34,7 @@ struct SignInView: View {
                     Text("Gift Keeper keeps what you bought, who it's for, and where you hid it — for Christmas, birthdays, and every day in between.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text("Premium is $15.99 a year. No ads, ever.")
+                    Text("Premium is $15.99 a year, or $2.99 a month. No ads, ever.")
                         .font(.subheadline)
                         .fontWeight(.semibold)
                 }
