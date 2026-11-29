@@ -39,6 +39,7 @@ struct PersonDetailView: View {
     @State private var showAddGift = false
     @State private var editingGift: GiftEntry?
     @State private var showWishList = false
+    @State private var wishText = ""
     @State private var confirmDeletePerson = false
     @State private var confirmDeleteGift: GiftEntry?
     @State private var confirmArchiveGift: GiftEntry?
@@ -56,6 +57,14 @@ struct PersonDetailView: View {
         return giftStore.gifts(for: person)
     }
 
+    /// The web's person-page split (renderPerson): wishes —
+    /// status "thinking" — live in their own Wish List & Needs
+    /// card; every other gift is the gift list proper. Spent
+    /// totals already leave the wishes out (GiftListStore's
+    /// spent rule), the same as the web's.
+    private var wishes: [GiftEntry] { gifts.filter { $0.normalizedStatus == "thinking" } }
+    private var boughtGifts: [GiftEntry] { gifts.filter { $0.normalizedStatus != "thinking" } }
+
     var body: some View {
         Group {
             if let person {
@@ -64,6 +73,7 @@ struct PersonDetailView: View {
                     factsSection(person)
                     occasionsSection(person)
                     spendingSection(person)
+                    wishSection(person)
                     giftsSection(person)
                     manageSection(person)
                 }
@@ -421,6 +431,107 @@ struct PersonDetailView: View {
         }
     }
 
+    // MARK: - Wish List & Needs (the web's pdWishes card)
+
+    @ViewBuilder
+    private func wishSection(_ person: GiftPerson) -> some View {
+        Section(header: Text("🎁 Wish List & Needs")) {
+            Text("What they want or need. When you buy one, tap Bought it and it moves down to their gifts.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                TextField("What do they want or need?", text: $wishText)
+                Button("Add") {
+                    Task { await addWish() }
+                }
+                .fontWeight(.semibold)
+                .disabled(wishText.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if wishes.isEmpty {
+                Text("No wishes yet — type what they want or need above and tap Add.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(wishes) { gift in
+                    wishCardView(gift)
+                }
+            }
+        }
+    }
+
+    /// The web's wishRowHtml: photo, name, occasion, note — and
+    /// the three things a wish needs: ✔ Bought it (the web's
+    /// data-mark="purchased"), Edit, Delete. No archive and no
+    /// hiding line: a wish isn't bought or hidden yet.
+    private func wishCardView(_ gift: GiftEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                giftThumb(gift)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(gift.name ?? "")
+                        .font(.headline)
+                    if let occasion = gift.occasionLabel, !occasion.isEmpty {
+                        Label(occasion, systemImage: "calendar")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let idea = gift.idea, !idea.isEmpty, idea != (gift.name ?? "") {
+                        Text(idea).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            HStack(spacing: 14) {
+                Button("✔ Bought it") {
+                    Task { await setGiftStatus(gift, status: "purchased") }
+                }
+                .font(.subheadline).fontWeight(.semibold)
+                Button("Edit") { editingGift = gift }
+                    .font(.subheadline)
+                Spacer()
+                Button("Delete", role: .destructive) { confirmDeleteGift = gift }
+                    .font(.subheadline)
+            }
+        }
+        .giftCard()
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    /// The web's wireQuickWish add: the typed wish lands as a
+    /// "thinking" gift at the top of the list, in the web's own
+    /// field shape (the same shape WishListView's save writes).
+    private func addWish() async {
+        guard let person else { return }
+        let text = wishText.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return }
+        let pid = person.id
+        await giftStore.mutate(session: session) { state in
+            var gift: GiftStateKit.Dict = [:]
+            gift["id"] = "g-\(GiftStateKit.nowMillis())"
+            gift["trackingStatus"] = ""
+            gift["trackingUpdatedAt"] = ""
+            gift["personId"] = pid
+            gift["name"] = text
+            gift["idea"] = ""
+            gift["price"] = 0
+            gift["boughtOn"] = ""
+            gift["occasionLabel"] = "Any occasion"
+            gift["hidingPlace"] = "Not hidden yet"
+            gift["status"] = "thinking"
+            gift["photo"] = NSNull()
+            gift["shippingPhoto"] = NSNull()
+            gift["carrier"] = ""
+            gift["trackingNumber"] = ""
+            var gifts = GiftStateKit.dicts(state["gifts"])
+            gifts.insert(gift, at: 0)
+            state["gifts"] = gifts
+        }
+        if giftStore.saveState != .failed {
+            wishText = ""
+        }
+    }
+
     // MARK: - Gifts
 
     @ViewBuilder
@@ -452,8 +563,12 @@ struct PersonDetailView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+            } else if boughtGifts.isEmpty {
+                Text("Nothing bought yet — their wishes are in the list above.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             } else {
-                ForEach(gifts) { gift in
+                ForEach(boughtGifts) { gift in
                     giftCardView(gift)
                 }
             }
