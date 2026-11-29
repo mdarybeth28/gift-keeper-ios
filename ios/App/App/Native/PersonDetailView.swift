@@ -1,14 +1,21 @@
 import SwiftUI
 
-/// One person's page: their facts, their days (with the occasion
-/// editor — the web's pdOccasions rows plus its add/edit form),
-/// this year's spending, and every gift for them — with the
-/// hiding place shown right on the gift, because "where did I
-/// hide it?" is the question this app exists to answer. Every
-/// gift carries the web's own row actions: Mark <status>, Edit
-/// gift, Archive gift, Delete gift. The person themselves can be
-/// edited, archived/restored, or deleted (the web's words for
-/// what deletion takes with it).
+/// One person's page: who they are (the header card), their
+/// facts, their special days (with the occasion editor — the
+/// web's pdOccasions rows plus its add/edit form), this year's
+/// spending, and every gift for them — with the hiding place
+/// shown right on the gift, because "where did I hide it?" is
+/// the question this app exists to answer.
+///
+/// Layout (Mary's target design, 2026-11-27): clean cards. The
+/// gifts are cards too, and each card's actions — Mark…, Edit
+/// gift, Archive gift, Delete gift — live in its ••• menu
+/// instead of a row of tiny buttons, so nothing fires from a
+/// stray tap. Archive asks first, the same way Delete does.
+/// One Archive row at the bottom of the gift list leads to the
+/// Archived view. The person themselves can be edited,
+/// archived/restored, or deleted (the web's words for what
+/// deletion takes with it).
 ///
 /// The page resolves its person LIVE from the store by id, so an
 /// edit made in a sheet is on the page when the sheet closes.
@@ -34,6 +41,7 @@ struct PersonDetailView: View {
     @State private var showWishList = false
     @State private var confirmDeletePerson = false
     @State private var confirmDeleteGift: GiftEntry?
+    @State private var confirmArchiveGift: GiftEntry?
 
     // The occasion editor (the web's occ* form).
     @State private var occLabel = ""
@@ -52,6 +60,7 @@ struct PersonDetailView: View {
         Group {
             if let person {
                 List {
+                    headerSection(person)
                     factsSection(person)
                     occasionsSection(person)
                     spendingSection(person)
@@ -103,6 +112,18 @@ struct PersonDetailView: View {
             }
             Button("Keep it", role: .cancel) { confirmDeleteGift = nil }
         }
+        .confirmationDialog(archiveGiftTitle, isPresented: Binding(
+            get: { confirmArchiveGift != nil },
+            set: { if !$0 { confirmArchiveGift = nil } }
+        ), titleVisibility: .visible) {
+            Button("Archive gift") {
+                if let gift = confirmArchiveGift {
+                    Task { await setGiftArchived(gift, archived: true) }
+                }
+                confirmArchiveGift = nil
+            }
+            Button("Keep it", role: .cancel) { confirmArchiveGift = nil }
+        }
     }
 
     private var firstName: String {
@@ -122,6 +143,51 @@ struct PersonDetailView: View {
     private var deleteGiftTitle: String {
         guard let gift = confirmDeleteGift, let person else { return "" }
         return "\u{201C}\(gift.name ?? "")\u{201D} for \(person.displayName) will be removed for good. Its photos and tracking number are deleted with it. To keep it without showing it, archive it instead."
+    }
+
+    private var archiveGiftTitle: String {
+        guard let gift = confirmArchiveGift, let person else { return "" }
+        return "\u{201C}\(gift.name ?? "")\u{201D} will move out of \(person.displayName)'s list into Archived. Nothing is deleted — you can restore it any time."
+    }
+
+    // MARK: - Header card
+
+    @ViewBuilder
+    private func headerSection(_ person: GiftPerson) -> some View {
+        Section {
+            HStack(spacing: 14) {
+                Circle()
+                    .fill(Color(hexString: person.color) ?? Theme.orange)
+                    .frame(width: 60, height: 60)
+                    .overlay(
+                        Text(firstInitial(person))
+                            .font(.title).fontWeight(.bold)
+                            .foregroundStyle(.white)
+                    )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(person.displayName)
+                        .font(.title2).fontWeight(.bold)
+                    HStack(spacing: 4) {
+                        Image(systemName: "gift")
+                        Text(personSubtitle(person))
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.vertical, 4)
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    private func firstInitial(_ person: GiftPerson) -> String {
+        person.displayName.first.map { String($0).uppercased() } ?? "?"
+    }
+
+    private func personSubtitle(_ person: GiftPerson) -> String {
+        if let relationship = person.relationship, !relationship.isEmpty { return relationship }
+        return "Gift planning"
     }
 
     // MARK: - Facts
@@ -160,32 +226,36 @@ struct PersonDetailView: View {
 
     @ViewBuilder
     private func occasionsSection(_ person: GiftPerson) -> some View {
-        Section(header: Text("Their days")) {
+        Section(header: Text("Special Days")) {
             let occasions = person.occasions ?? []
             if occasions.isEmpty {
                 Text("No dates saved yet.")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(occasions) { occasion in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 10) {
+                            Image(systemName: occasionIcon(occasion.kind))
+                                .foregroundStyle(Theme.orange)
                             Text(occasion.label ?? "")
+                            Spacer()
                             Text(longDay(occasion))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .fontWeight(.semibold)
                         }
-                        Spacer()
-                        Text(GiftListStore.daysLabel(daysAway(occasion)))
-                            .font(.caption).fontWeight(.semibold)
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Theme.soft)
-                            .clipShape(Capsule())
-                        Button("Edit") { beginEditOccasion(occasion) }
+                        HStack(spacing: 8) {
+                            Text(GiftListStore.daysLabel(daysAway(occasion)))
+                                .font(.caption).fontWeight(.semibold)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Theme.soft)
+                                .clipShape(Capsule())
+                            Spacer()
+                            Button("Edit") { beginEditOccasion(occasion) }
+                                .font(.subheadline)
+                            Button("Delete", role: .destructive) {
+                                Task { await deleteOccasion(occasion) }
+                            }
                             .font(.subheadline)
-                        Button("Delete", role: .destructive) {
-                            Task { await deleteOccasion(occasion) }
                         }
-                        .font(.subheadline)
                     }
                 }
             }
@@ -230,6 +300,15 @@ struct PersonDetailView: View {
                 }
             }
             .padding(.vertical, 4)
+        }
+    }
+
+    private func occasionIcon(_ kind: String?) -> String {
+        switch kind {
+        case "birthday": return "birthday.cake"
+        case "anniversary": return "heart"
+        case "holiday": return "tree"
+        default: return "calendar"
         }
     }
 
@@ -321,10 +400,22 @@ struct PersonDetailView: View {
     private func spendingSection(_ person: GiftPerson) -> some View {
         if giftStore.spent(for: person) > 0 || giftStore.yearlyBudget > 0 {
             Section(header: Text("Spending")) {
-                LabeledContent("Spent on \(firstName)", value: GiftListConstants.money(giftStore.spent(for: person)))
+                LabeledContent {
+                    Text(GiftListConstants.money(giftStore.spent(for: person)))
+                } label: {
+                    Label("Spent on \(firstName)", systemImage: "tag")
+                }
                 if giftStore.yearlyBudget > 0 {
-                    LabeledContent("Spent on everyone", value: GiftListConstants.money(giftStore.spentTotal))
-                    LabeledContent("Yearly budget", value: GiftListConstants.money(giftStore.yearlyBudget))
+                    LabeledContent {
+                        Text(GiftListConstants.money(giftStore.spentTotal))
+                    } label: {
+                        Label("Spent on everyone", systemImage: "person.2")
+                    }
+                    LabeledContent {
+                        Text(GiftListConstants.money(giftStore.yearlyBudget))
+                    } label: {
+                        Label("Yearly budget", systemImage: "target")
+                    }
                 }
             }
         }
@@ -338,14 +429,22 @@ struct PersonDetailView: View {
             Button {
                 showAddGift = true
             } label: {
-                Label("Add a gift", systemImage: "plus.circle.fill")
+                Label("Add a gift", systemImage: "plus")
                     .fontWeight(.semibold)
             }
+            .buttonStyle(PrimaryButtonStyle())
+            .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 4, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
             Button {
                 showWishList = true
             } label: {
-                Label("Load \(firstName)'s wish list from a photo", systemImage: "list.bullet.rectangle")
+                Label("Load \(firstName)'s wish list from a photo", systemImage: "camera")
             }
+            .buttonStyle(SecondaryButtonStyle())
+            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 8, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
             if gifts.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No gift ideas yet").fontWeight(.semibold)
@@ -355,30 +454,42 @@ struct PersonDetailView: View {
                 }
             } else {
                 ForEach(gifts) { gift in
-                    giftRow(gift)
+                    giftCardView(gift)
                 }
             }
-            let archivedCount = (giftStore.list?.gifts ?? []).filter { $0.personId == person.id && $0.isArchived }.count
-            if archivedCount > 0 {
-                Text("\(archivedCount) archived gift\(archivedCount == 1 ? " is" : "s are") kept in Archived.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            archiveRow(person)
         }
     }
 
-    private func giftRow(_ gift: GiftEntry) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 10) {
-                GiftPhotoView(dataURL: gift.photo, size: 52)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline) {
+    private func giftCardView(_ gift: GiftEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                giftThumb(gift)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(gift.name ?? "")
                             .font(.headline)
                         Spacer()
                         if gift.displayPrice > 0 {
                             Text(GiftListConstants.money(gift.displayPrice))
                                 .fontWeight(.semibold)
+                        }
+                        Menu {
+                            Menu("Mark…") {
+                                ForEach(GiftListConstants.statuses.filter { $0 != gift.normalizedStatus }, id: \.self) { value in
+                                    Button("Mark \(GiftListConstants.statusLabels[value]?.lowercased() ?? value)") {
+                                        Task { await setGiftStatus(gift, status: value) }
+                                    }
+                                }
+                            }
+                            Button("Edit gift") { editingGift = gift }
+                            Button("Archive gift") { confirmArchiveGift = gift }
+                            Button("Delete gift", role: .destructive) { confirmDeleteGift = gift }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 4)
+                                .contentShape(Rectangle())
                         }
                     }
                     HStack(spacing: 6) {
@@ -387,17 +498,23 @@ struct PersonDetailView: View {
                             .padding(.horizontal, 7).padding(.vertical, 2)
                             .background(Theme.soft)
                             .clipShape(Capsule())
-                        if let occasion = gift.occasionLabel, !occasion.isEmpty {
-                            Text(occasion).font(.caption).foregroundStyle(.secondary)
-                        }
                         if let bought = gift.boughtOn, !bought.isEmpty {
                             Text("Bought \(bought)").font(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                    if let occasion = gift.occasionLabel, !occasion.isEmpty {
+                        Label(occasion, systemImage: "calendar")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                     if let hiding = gift.hidingPlace, !hiding.isEmpty {
                         Label("Hidden in: \(hiding)", systemImage: "eye.slash")
                             .font(.subheadline)
                             .foregroundStyle(Theme.orange)
+                    } else {
+                        Label("Not hidden yet", systemImage: "eye.slash")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                     if let idea = gift.idea, !idea.isEmpty, idea != (gift.name ?? "") {
                         Text(idea).font(.subheadline).foregroundStyle(.secondary)
@@ -412,27 +529,41 @@ struct PersonDetailView: View {
                     }
                 }
             }
-            // The web gift row's own buttons.
-            HStack(spacing: 14) {
-                Menu("Mark…") {
-                    ForEach(GiftListConstants.statuses.filter { $0 != gift.normalizedStatus }, id: \.self) { value in
-                        Button("Mark \(GiftListConstants.statusLabels[value]?.lowercased() ?? value)") {
-                            Task { await setGiftStatus(gift, status: value) }
-                        }
-                    }
-                }
-                .font(.subheadline)
-                Button("Edit gift") { editingGift = gift }
-                    .font(.subheadline)
-                Button("Archive gift") {
-                    Task { await setGiftArchived(gift, archived: true) }
-                }
-                .font(.subheadline)
-                Button("Delete gift", role: .destructive) { confirmDeleteGift = gift }
-                    .font(.subheadline)
+        }
+        .giftCard()
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder
+    private func giftThumb(_ gift: GiftEntry) -> some View {
+        if GiftPhoto.image(fromDataURL: gift.photo) != nil {
+            GiftPhotoView(dataURL: gift.photo, size: 64)
+        } else {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Theme.soft)
+                .frame(width: 64, height: 64)
+                .overlay(
+                    Image(systemName: "gift")
+                        .foregroundStyle(Theme.orange)
+                )
+        }
+    }
+
+    @ViewBuilder
+    private func archiveRow(_ person: GiftPerson) -> some View {
+        let archivedCount = (giftStore.list?.gifts ?? []).filter { $0.personId == person.id && $0.isArchived }.count
+        NavigationLink {
+            ArchivedView()
+        } label: {
+            HStack {
+                Label("Archive", systemImage: "archivebox")
+                Spacer()
+                Text("\(archivedCount) gift\(archivedCount == 1 ? "" : "s") archived")
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 2)
     }
 
     // MARK: - Manage the person
