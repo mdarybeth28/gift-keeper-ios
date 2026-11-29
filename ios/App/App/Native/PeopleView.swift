@@ -12,6 +12,7 @@ struct PeopleView: View {
     @EnvironmentObject private var giftStore: GiftListStore
     @State private var showAddPerson = false
     @State private var showAddGift = false
+    @State private var showOrderRead = false
 
     var body: some View {
         NavigationStack {
@@ -30,6 +31,7 @@ struct PeopleView: View {
                             Menu {
                                 Button("Add a person") { showAddPerson = true }
                                 Button("Add a gift") { showAddGift = true }
+                                Button("Add gifts from an order email") { showOrderRead = true }
                                 Button("Sign out") {
                                     Task { await session.signOut() }
                                 }
@@ -44,6 +46,9 @@ struct PeopleView: View {
                 }
                 .sheet(isPresented: $showAddGift) {
                     GiftFormView(editing: nil, defaultPersonID: nil)
+                }
+                .sheet(isPresented: $showOrderRead) {
+                    OrderReadView()
                 }
         }
         .task(id: session.state) {

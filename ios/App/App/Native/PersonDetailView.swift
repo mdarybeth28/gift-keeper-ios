@@ -39,6 +39,7 @@ struct PersonDetailView: View {
     @State private var showAddGift = false
     @State private var editingGift: GiftEntry?
     @State private var showWishList = false
+    @State private var showOrderRead = false
     @State private var wishText = ""
     @State private var confirmDeletePerson = false
     @State private var confirmDeleteGift: GiftEntry?
@@ -103,6 +104,9 @@ struct PersonDetailView: View {
         }
         .sheet(isPresented: $showWishList) {
             WishListView(defaultPersonID: personID)
+        }
+        .sheet(isPresented: $showOrderRead) {
+            OrderReadView(defaultPersonID: personID)
         }
         .confirmationDialog(deletePersonTitle, isPresented: $confirmDeletePerson, titleVisibility: .visible) {
             Button("Delete this person", role: .destructive) {
@@ -551,6 +555,15 @@ struct PersonDetailView: View {
                 showWishList = true
             } label: {
                 Label("Load \(firstName)'s wish list from a photo", systemImage: "camera")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            Button {
+                showOrderRead = true
+            } label: {
+                Label("Add gifts from an order email", systemImage: "envelope")
             }
             .buttonStyle(SecondaryButtonStyle())
             .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 8, trailing: 20))

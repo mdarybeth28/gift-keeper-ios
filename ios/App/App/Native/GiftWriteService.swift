@@ -106,6 +106,58 @@ struct WishRead: Decodable {
     }
 }
 
+/// One order read — read-gift in its order mode, exactly as the
+/// web's applyOrderRead reads it:
+/// { store, order_number, order_date, carrier, tracking_number,
+///   items: [{name, price, qty, unsure}], cached }.
+/// The reader never hands back street addresses or recipient
+/// names in this mode, and no field here asks for them. An
+/// item's `price` may arrive as a string or a number (the web
+/// renders either); `qty` is a number when it comes at all.
+struct OrderRead: Decodable {
+    struct Item: Decodable {
+        let name: String?
+        let price: String?
+        let qty: Double?
+        let unsure: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case name, price, qty, unsure
+        }
+
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: CodingKeys.self)
+            name = try box.decodeIfPresent(String.self, forKey: .name)
+            if let text = try? box.decodeIfPresent(String.self, forKey: .price) {
+                price = text
+            } else if let number = try? box.decodeIfPresent(Double.self, forKey: .price) {
+                price = number == number.rounded() ? String(Int(number)) : String(number)
+            } else {
+                price = nil
+            }
+            qty = try box.decodeIfPresent(Double.self, forKey: .qty)
+            unsure = try box.decodeIfPresent(Bool.self, forKey: .unsure)
+        }
+    }
+
+    let store: String?
+    let orderNumber: String?
+    let orderDate: String?
+    let carrier: String?
+    let trackingNumber: String?
+    let items: [Item]?
+    let cached: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case store
+        case orderNumber = "order_number"
+        case orderDate = "order_date"
+        case carrier
+        case trackingNumber = "tracking_number"
+        case items, cached
+    }
+}
+
 /// The doors behind the 📸 buttons and the Tell Mary screen: the
 /// screenshot/label reader itself, the send-this-photo-to-Mary
 /// chain, and the feedback door. All of them are the web app's own
@@ -158,6 +210,18 @@ enum GiftWriteService {
             "mode": "list",
         ])
         return try JSONDecoder().decode(WishRead.self, from: data)
+    }
+
+    /// Read one order-email screenshot (an order confirmation or
+    /// the "your order shipped" email) — the same door in its
+    /// order mode (the web sends mode: "order").
+    static func readOrder(accessToken: String, imageData: Data, mimeType: String) async throws -> OrderRead {
+        let data = try await invoke(accessToken: accessToken, function: "read-gift", body: [
+            "image_base64": imageData.base64EncodedString(),
+            "mime_type": mimeType,
+            "mode": "order",
+        ])
+        return try JSONDecoder().decode(OrderRead.self, from: data)
     }
 
     // MARK: - Send a photo to Mary (the feedback photo chain)
