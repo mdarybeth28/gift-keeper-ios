@@ -14,6 +14,11 @@ import SwiftUI
 /// this screen sits in a plain "finishing setup" state while
 /// ApprovalStore polls, and if the row has not landed yet it says
 /// so and offers Check again instead of pretending.
+///
+/// Layout cleaned up for 1.0.4 (Mary's word: "cleaner"): one
+/// short header, the plan choices, the website door, then
+/// restore and sign out — same doors, same states, same words
+/// wherever the words carry facts.
 struct PaywallView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var approval: ApprovalStore
@@ -22,13 +27,8 @@ struct PaywallView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(spacing: 22) {
                 header
-                if let email = session.currentEmail {
-                    Text("Signed in as \(email)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
                 statusSection
                 appleDoor
                 if StoreConfig.linkOutEnabledUS { webDoor }
@@ -36,7 +36,7 @@ struct PaywallView: View {
                 signOutRow
             }
             .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .task {
             subscriptions.start()
@@ -49,13 +49,21 @@ struct PaywallView: View {
     // MARK: - Sections
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("🎁 Almost in")
+        VStack(spacing: 8) {
+            Text("🎁").font(.system(size: 44))
+            Text("You're almost in")
                 .font(.title2).fontWeight(.bold)
-            Text("Gift Keeper is $15.99 a year, or $2.99 a month. No ads, ever. Join below and Gift Keeper lets you in by itself, as soon as your payment finishes.")
+            Text("Gift Keeper is $15.99 a year, or $2.99 a month. No ads, ever. Pay below and Gift Keeper lets you in by itself, as soon as your payment finishes.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if let email = session.currentEmail {
+                Text("Signed in as \(email)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -65,6 +73,7 @@ struct PaywallView: View {
             Label("Payment finished — we're confirming it now. This can take a few seconds…", systemImage: "hourglass")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .statusCard()
         case .failed(let message):
             VStack(alignment: .leading, spacing: 8) {
                 Text(message)
@@ -72,6 +81,7 @@ struct PaywallView: View {
                     .foregroundStyle(.red)
                 checkAgainButton
             }
+            .statusCard()
         default:
             if approval.state == .waiting {
                 VStack(alignment: .leading, spacing: 8) {
@@ -80,6 +90,7 @@ struct PaywallView: View {
                         .foregroundStyle(.secondary)
                     checkAgainButton
                 }
+                .statusCard()
             } else if approval.state == .checkFailed {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("We couldn't check your access just now — check your connection and tap Check again.")
@@ -87,6 +98,7 @@ struct PaywallView: View {
                         .foregroundStyle(.secondary)
                     checkAgainButton
                 }
+                .statusCard()
             }
         }
     }
@@ -100,12 +112,12 @@ struct PaywallView: View {
 
     private var appleDoor: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Subscribe in the app")
+            Text("Choose your plan")
                 .font(.headline)
             if subscriptions.products.isEmpty {
                 Text(subscriptions.phase == .loadingProducts
-                     ? "Loading the subscription option…"
-                     : "The subscription option could not be loaded from Apple right now. Check your connection, or use the website door below.")
+                     ? "Loading the subscription options…"
+                     : "The subscription options could not be loaded from Apple right now. Check your connection, or use the website door below.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if subscriptions.phase != .loadingProducts {
@@ -148,25 +160,25 @@ struct PaywallView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var webDoor: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Divider()
-            Text("Or pay on our website")
-                .font(.headline)
-            Text("Same price, same account. Use this same email at checkout — then come back here and tap \"Check again.\"")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        VStack(spacing: 8) {
             Button("Pay on our website — $15.99 a year") {
                 openURL(StoreConfig.webYearlyURL)
             }
+            .buttonStyle(SecondaryButtonStyle())
+            Text("Same price, same account. Use this same email at checkout — then come back here and tap \"Check again.\"")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var restoreRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Divider()
+        VStack(spacing: 6) {
             Button("Restore purchases") {
                 Task {
                     await subscriptions.restore()
@@ -174,10 +186,12 @@ struct PaywallView: View {
                 }
             }
             .disabled(subscriptions.isBusy)
-            Text("Bought Gift Keeper in the app before — on this phone or another one? Restore brings the purchase back, then we check your account again.")
+            Text("Bought Gift Keeper in the app before? Restore brings the purchase back, then we check your account again.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var signOutRow: some View {
@@ -189,4 +203,19 @@ struct PaywallView: View {
         }
         .font(.subheadline)
     }
+}
+
+/// A status message on the paywall, set apart from the plan
+/// choices: soft amber card, like the web gate's notice box.
+private struct StatusCardModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.amberSoft, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private extension View {
+    func statusCard() -> some View { modifier(StatusCardModifier()) }
 }
