@@ -1,28 +1,34 @@
 import Foundation
 
-/// The approval gate, natively — grounded in the LIVE Gift Keeper
-/// web app (the multi-person build), not in Pet Keeper's gate,
-/// because the two gates behave differently and the difference
-/// matters:
+/// The backend approval check, natively — grounded in the LIVE
+/// Gift Keeper web app (the multi-person build), not in Pet
+/// Keeper's gate, because the two gates behave differently and
+/// the difference matters:
 ///
 ///   Web checkApproved():  sb.rpc("current_email_is_approved")
 ///                         -> approved ONLY when the RPC answers
 ///                            true with no error; ANY error or
 ///                            non-true answer -> false.
 ///
-/// There is NO fail-open in Gift's web gate: if the RPC errors,
-/// the web app shows the gate screen ("This email isn't on the
-/// approved list yet…") and the person waits. The native gate
-/// mirrors that exactly — an RPC failure is NOT an approval here.
+/// There is NO fail-open in this check: if the RPC errors, the
+/// answer is "check failed," never an approval.
 ///
-/// The owner is handled the web app's way too: OWNER_EMAIL is a
-/// local constant and isOwner() is a plain email comparison, asked
-/// before the RPC. Owners are always in.
+/// This check is ONE of the app's two doors (see RootTabView).
+/// It is how people who paid on the WEBSITE get in: the Stripe
+/// webhook puts their email on the approved list automatically
+/// when their payment finishes — nobody approves anything by
+/// hand. The other door is a verified Apple entitlement, which
+/// the gate consults directly (SubscriptionStore).
 ///
-/// This service NEVER grants access from anything that happened on
-/// the device: not a tapped button, not a StoreKit entitlement. It
-/// only ever reports what the backend says (or the owner
-/// short-circuit the web app itself performs).
+/// History, so nobody re-adds what was removed on purpose: in
+/// builds 1–7 this backend check was the ONLY door, and a
+/// hardcoded owner-email short-circuit (mirroring the web app's
+/// OWNER_EMAIL) sat in front of the RPC. App Review rejected
+/// build 5 under Guideline 2.5.19 — a backend-controlled
+/// paywall that a demo account's approval row could skip — so
+/// in build 8 the owner short-circuit is GONE from the binary
+/// and the Apple entitlement opens the app on its own. This
+/// service now only ever reports what the backend says.
 enum ApprovalService {
     enum GateResult {
         case approved
@@ -33,9 +39,7 @@ enum ApprovalService {
         case checkFailed
     }
 
-    static func checkGate(accessToken: String, email: String?) async -> GateResult {
-        if StoreConfig.isOwner(email: email) { return .approved }
-
+    static func checkGate(accessToken: String) async -> GateResult {
         var request = URLRequest(url: SupabaseConfig.restURL("rpc/current_email_is_approved"))
         request.httpMethod = "POST"
         for (key, value) in SupabaseConfig.baseHeaders(accessToken: accessToken) {
@@ -92,7 +96,7 @@ final class ApprovalStore: ObservableObject {
             return state
         }
         state = .checking
-        switch await ApprovalService.checkGate(accessToken: token, email: session.currentEmail) {
+        switch await ApprovalService.checkGate(accessToken: token) {
         case .approved: state = .approved
         case .waiting: state = .waiting
         case .checkFailed: state = .checkFailed
@@ -100,12 +104,15 @@ final class ApprovalStore: ObservableObject {
         return state
     }
 
-    /// Post-purchase / post-restore polling. Apple's server
-    /// notification reaches the bridge asynchronously — a purchase
-    /// can be fully paid seconds before the approved_emails row
-    /// lands. Poll the BACKEND (never the local entitlement) a few
-    /// times, then stop and let the paywall say honestly that the
-    /// confirmation is still on its way.
+    /// Backend polling, kept as a FALLBACK (build 8). An in-app
+    /// purchase no longer waits on this: the verified StoreKit
+    /// entitlement opens the app by itself. This poll still
+    /// serves the website-payment door — the Stripe webhook's
+    /// approved_emails row can land a few seconds after the
+    /// payment finishes — and the IAP bridge's row likewise
+    /// arrives via Apple's server notification, asynchronously.
+    /// Poll a few times, then stop and let the paywall say
+    /// honestly that the confirmation is still on its way.
     @discardableResult
     func checkUntilApproved(session: SessionStore, attempts: Int = 6, delaySeconds: UInt64 = 5) async -> State {
         for attempt in 0..<attempts {

@@ -49,21 +49,15 @@ enum StoreConfig {
     // unaffected.
     static let webYearlyURL = URL(string: "https://buy.stripe.com/14A9AT2O26mPfSd8030ZW04?client_reference_id=ios_app")!
 
-    // MARK: Owner account (mirrors the web app's OWNER_EMAIL)
-
-    /// The web app carries ONE owner constant (OWNER_EMAIL in the
-    /// live Gift Keeper web app): that email is the owner and is
-    /// always in. Gift's isOwner() is a local email comparison,
-    /// separate from the approved_emails gate — the native gate
-    /// mirrors both halves: owner short-circuit here, RPC question
-    /// for everyone else. (Pet Keeper's web app lists two owner
-    /// emails; Gift's lists this one only — mirrored as found.)
-    static let ownerEmails = [
-        "marybeth.davis28@gmail.com",
-    ]
-
-    static func isOwner(email: String?) -> Bool {
-        guard let email else { return false }
-        return ownerEmails.contains(email.trimmingCharacters(in: .whitespaces).lowercased())
-    }
+    // NOTE (build 8): there is deliberately NO owner account
+    // here. Builds 1–7 mirrored the web app's OWNER_EMAIL as a
+    // hardcoded isOwner() bypass in this file; App Review
+    // (Guideline 2.5.19) flagged hidden access paths in the
+    // binary, so the bypass was removed. On iOS every account —
+    // the owner's included — enters the same two ways as every
+    // customer: a verified Apple entitlement, or the backend
+    // approved list (which the owner's own payments land on
+    // automatically, like anyone's). The web app keeps its own
+    // OWNER_EMAIL; that is the website's business, not the
+    // binary's.
 }
