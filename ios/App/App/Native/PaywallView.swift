@@ -1,19 +1,23 @@
 import SwiftUI
 
 /// The native waiting room — shown when a signed-in account is not
-/// approved yet, the native twin of the web app's gate screen. Its
-/// wording carries the web gate's own facts: Gift Keeper is $15.99
-/// a year, check out with this same email, and paying lets you in
-/// by itself.
+/// in yet (no Apple entitlement, no backend approval), the native
+/// twin of the web app's gate screen. Its wording carries the web
+/// gate's own facts: Gift Keeper is $15.99 a year, check out with
+/// this same email, and paying lets you in by itself.
 ///
 /// It offers BOTH payment doors side by side, neither hidden:
 ///   1. Apple IAP (required to exist; the primary in-app door).
 ///   2. The web Stripe link-out, behind StoreConfig.linkOutEnabledUS
 ///      (US storefront rule; one-line switch).
-/// Access is confirmed by the backend — after an Apple purchase
-/// this screen sits in a plain "finishing setup" state while
-/// ApprovalStore polls, and if the row has not landed yet it says
-/// so and offers Check again instead of pretending.
+/// Both doors open automatically (build 8): an Apple purchase
+/// opens the app from the verified entitlement itself, the
+/// moment it finishes — the brief "finishing setup" state is
+/// just the handoff. A website payment lands on the backend
+/// approved list by itself (the Stripe webhook adds the email —
+/// no manual approval step), and while that row is still on its
+/// way this screen says so and offers Check again instead of
+/// pretending.
 ///
 /// Layout cleaned up for 1.0.4 (Mary's word: "cleaner"): one
 /// short header, the plan choices, the website door, then
@@ -70,7 +74,7 @@ struct PaywallView: View {
     private var statusSection: some View {
         switch subscriptions.phase {
         case .finishingSetup:
-            Label("Payment finished — we're confirming it now. This can take a few seconds…", systemImage: "hourglass")
+            Label("Payment finished — opening your app…", systemImage: "hourglass")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .statusCard()
@@ -155,7 +159,7 @@ struct PaywallView: View {
                 }
             }
             if subscriptions.hasAppleEntitlement {
-                Text("This Apple account already has an active Gift Keeper subscription. If the app has not opened yet, tap \"Check again\" above — your confirmation may still be landing.")
+                Text("This Apple account already has an active Gift Keeper subscription — the app opens for it on its own.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -186,7 +190,7 @@ struct PaywallView: View {
                 }
             }
             .disabled(subscriptions.isBusy)
-            Text("Bought Gift Keeper in the app before? Restore brings the purchase back, then we check your account again.")
+            Text("Bought Gift Keeper in the app before? Restore brings the purchase back and opens the app.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
