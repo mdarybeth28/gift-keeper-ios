@@ -7,18 +7,19 @@ import StoreKit
 /// running a purchase, restoring purchases, and reporting the
 /// device's current Apple entitlements.
 ///
-/// ACCESS (changed in build 8 — App Review, Guideline 2.5.19):
-/// a verified entitlement reported by this store is one of the
-/// app's two doors. The gate in RootTabView opens the app when
-/// this store reports an entitlement OR when the backend
-/// approval check says yes (ApprovalStore — the website-payment
-/// door, whose rows land automatically via the Stripe webhook).
-/// In builds 1–7 the entitlement was information only and the
-/// backend row was the sole door; Apple flagged that as a
-/// backend-controlled paywall, so an Apple purchase now opens
-/// the app by itself, the moment the transaction verifies and
-/// entitlements refresh. The backend poll after a purchase
-/// remains, but only as a fallback — it is no longer the door.
+/// ACCESS (build 9 — App Review, Guideline 2.5.19): a verified
+/// entitlement reported by this store is the app's ONLY door.
+/// The gate in RootTabView opens the app when, and only when,
+/// this store reports an entitlement. In builds 1–7 the
+/// entitlement was information only and a backend
+/// approved-emails row was the sole door; build 8 added the
+/// entitlement as a second door alongside that list; App
+/// Review then identified the list itself ("a server-side list
+/// that decides who gets in") and the paywall's website
+/// payment link-out, so in build 9 both are removed entirely —
+/// no server-side list is consulted for access anywhere in
+/// the app, and an Apple purchase opens the app by itself, the
+/// moment the transaction verifies and entitlements refresh.
 ///
 /// APP-ACCOUNT TOKEN: every purchase passes the signed-in Supabase
 /// user id as StoreKit's appAccountToken. Supabase Auth user ids
@@ -44,6 +45,11 @@ final class SubscriptionStore: ObservableObject {
 
     @Published private(set) var products: [Product] = []
     @Published private(set) var entitledProductIDs: Set<String> = []
+    /// True once the first entitlement refresh has completed
+    /// after sign-in, so the gate (RootTabView) can tell "no
+    /// entitlement" apart from "StoreKit hasn't answered yet"
+    /// and never flashes the paywall at a paying customer.
+    @Published private(set) var entitlementsChecked = false
     @Published private(set) var phase: Phase = .idle
 
     private var updatesTask: Task<Void, Never>?
@@ -82,6 +88,7 @@ final class SubscriptionStore: ObservableObject {
     /// its own purchases. start() refreshes them on sign-in.
     func reset() {
         entitledProductIDs = []
+        entitlementsChecked = false
     }
 
     // MARK: - Products
@@ -118,20 +125,16 @@ final class SubscriptionStore: ObservableObject {
             entitled.insert(transaction.productID)
         }
         entitledProductIDs = entitled
+        entitlementsChecked = true
     }
 
     // MARK: - Purchase
 
     /// Runs one purchase under the signed-in account's token.
-    /// The verified transaction refreshes entitlements BEFORE
-    /// `onPaid` is called, so the gate opens the app from the
-    /// entitlement itself. `onPaid` then runs while this store
-    /// sits in .finishingSetup — the caller (the paywall) uses
-    /// it to poll the backend approval as a fallback. This
-    /// function returns when that polling is over, whatever the
-    /// gate then says.
-    func purchase(productID: String, session: SessionStore,
-                  onPaid: @escaping () async -> Void) async {
+    /// The verified transaction refreshes entitlements before
+    /// this function settles, so the gate opens the app from
+    /// the entitlement itself — nothing else is consulted.
+    func purchase(productID: String, session: SessionStore) async {
         guard let product = product(for: productID) else {
             phase = .failed(message: "That subscription option is not available right now.")
             return
@@ -152,12 +155,11 @@ final class SubscriptionStore: ObservableObject {
                 await transaction.finish()
                 await refreshEntitlements()
                 phase = .finishingSetup
-                await onPaid()
                 if phase == .finishingSetup { phase = .idle }
             case .userCancelled:
                 phase = .idle
             case .pending:
-                phase = .failed(message: "Apple is still approving that purchase (for example, Ask to Buy). When it goes through, tap \"Check again\" below.")
+                phase = .failed(message: "Apple is still approving that purchase (for example, Ask to Buy). When it goes through, the app opens on its own — or tap \"Restore purchases\" to check.")
             @unknown default:
                 phase = .failed(message: "Apple returned something unexpected. Nothing has been counted here; tap Restore purchases to check.")
             }
@@ -170,8 +172,7 @@ final class SubscriptionStore: ObservableObject {
 
     /// AppStore.sync() re-presents the account's purchases to this
     /// device; entitlements refresh right after, and a verified
-    /// entitlement opens the app through the gate. The caller
-    /// also re-asks the backend, as a fallback.
+    /// entitlement opens the app through the gate.
     func restore() async {
         phase = .restoring
         do {

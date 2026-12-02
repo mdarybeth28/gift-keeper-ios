@@ -125,7 +125,7 @@ final class SessionStore: ObservableObject {
     /// The outcome of a sign-up attempt — the web's createPassword
     /// has exactly these two good shapes and one bad one.
     enum SignUpOutcome {
-        /// The reply carried a session: signed in, the approval
+        /// The reply carried a session: signed in, the paywall
         /// gate takes it from there.
         case signedIn
         /// The account was made but there is no session yet: this

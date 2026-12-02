@@ -1,33 +1,29 @@
 import SwiftUI
 
-/// The native waiting room — shown when a signed-in account is not
-/// in yet (no Apple entitlement, no backend approval), the native
-/// twin of the web app's gate screen. Its wording carries the web
-/// gate's own facts: Gift Keeper is $15.99 a year, check out with
-/// this same email, and paying lets you in by itself.
+/// The native waiting room — shown when a signed-in account has
+/// no verified Apple entitlement yet, the native twin of the web
+/// app's gate screen.
 ///
-/// It offers BOTH payment doors side by side, neither hidden:
-///   1. Apple IAP (required to exist; the primary in-app door).
-///   2. The web Stripe link-out, behind StoreConfig.linkOutEnabledUS
-///      (US storefront rule; one-line switch).
-/// Both doors open automatically (build 8): an Apple purchase
-/// opens the app from the verified entitlement itself, the
-/// moment it finishes — the brief "finishing setup" state is
-/// just the handoff. A website payment lands on the backend
-/// approved list by itself (the Stripe webhook adds the email —
-/// no manual approval step), and while that row is still on its
-/// way this screen says so and offers Check again instead of
-/// pretending.
+/// It offers exactly ONE payment door: Apple in-app purchase
+/// (the two approved Gift Keeper Premium subscriptions, loaded
+/// from StoreKit). Build 9 (1.0.5) — App Review, Guideline
+/// 2.5.19: previous builds also offered a "Pay on our website"
+/// link-out to a Stripe payment page, and access could also be
+/// granted by a backend approved-emails list. App Review
+/// identified both — "a website card-payment path that bypasses
+/// in-app purchase, and a server-side list that decides who gets
+/// in" — and both have been removed from the app entirely. This
+/// screen now sells Premium only through Apple, and the app
+/// opens only from a verified StoreKit entitlement (see
+/// RootTabView): when a purchase finishes, the entitlement
+/// refresh opens the app by itself — the brief "finishing
+/// setup" state is just that handoff.
 ///
-/// Layout cleaned up for 1.0.4 (Mary's word: "cleaner"): one
-/// short header, the plan choices, the website door, then
-/// restore and sign out — same doors, same states, same words
-/// wherever the words carry facts.
+/// Layout (cleaned up for 1.0.4, Mary's word: "cleaner"): one
+/// short header, the plan choices, then restore and sign out.
 struct PaywallView: View {
     @EnvironmentObject private var session: SessionStore
-    @EnvironmentObject private var approval: ApprovalStore
     @EnvironmentObject private var subscriptions: SubscriptionStore
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ScrollView {
@@ -35,7 +31,6 @@ struct PaywallView: View {
                 header
                 statusSection
                 appleDoor
-                if StoreConfig.linkOutEnabledUS { webDoor }
                 restoreRow
                 signOutRow
             }
@@ -44,9 +39,6 @@ struct PaywallView: View {
         }
         .task {
             subscriptions.start()
-            if approval.state == .unknown {
-                await approval.check(session: session)
-            }
         }
     }
 
@@ -79,39 +71,14 @@ struct PaywallView: View {
                 .foregroundStyle(.secondary)
                 .statusCard()
         case .failed(let message):
-            VStack(alignment: .leading, spacing: 8) {
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.red)
-                checkAgainButton
-            }
-            .statusCard()
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .statusCard()
         default:
-            if approval.state == .waiting {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("This email isn't on the approved list yet. Just paid? Give it a minute, then tap Check again. Use the same email you paid with.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    checkAgainButton
-                }
-                .statusCard()
-            } else if approval.state == .checkFailed {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("We couldn't check your access just now — check your connection and tap Check again.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    checkAgainButton
-                }
-                .statusCard()
-            }
+            EmptyView()
         }
-    }
-
-    private var checkAgainButton: some View {
-        Button("Check again") {
-            Task { await approval.check(session: session) }
-        }
-        .disabled(approval.state == .checking)
     }
 
     private var appleDoor: some View {
@@ -121,7 +88,7 @@ struct PaywallView: View {
             if subscriptions.products.isEmpty {
                 Text(subscriptions.phase == .loadingProducts
                      ? "Loading the subscription options…"
-                     : "The subscription options could not be loaded from Apple right now. Check your connection, or use the website door below.")
+                     : "The subscription options could not be loaded from Apple right now. Check your connection, then tap \"Try loading again.\"")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if subscriptions.phase != .loadingProducts {
@@ -133,9 +100,7 @@ struct PaywallView: View {
                 ForEach(subscriptions.products, id: \.id) { product in
                     Button {
                         Task {
-                            await subscriptions.purchase(productID: product.id, session: session) {
-                                _ = await approval.checkUntilApproved(session: session)
-                            }
+                            await subscriptions.purchase(productID: product.id, session: session)
                         }
                     } label: {
                         HStack {
@@ -167,26 +132,11 @@ struct PaywallView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var webDoor: some View {
-        VStack(spacing: 8) {
-            Button("Pay on our website — $15.99 a year") {
-                openURL(StoreConfig.webYearlyURL)
-            }
-            .buttonStyle(SecondaryButtonStyle())
-            Text("Same price, same account. Use this same email at checkout — then come back here and tap \"Check again.\"")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
     private var restoreRow: some View {
         VStack(spacing: 6) {
             Button("Restore purchases") {
                 Task {
                     await subscriptions.restore()
-                    _ = await approval.checkUntilApproved(session: session, attempts: 3, delaySeconds: 3)
                 }
             }
             .disabled(subscriptions.isBusy)
@@ -202,7 +152,6 @@ struct PaywallView: View {
         Button("Sign out", role: .destructive) {
             Task {
                 await session.signOut()
-                approval.reset()
             }
         }
         .font(.subheadline)

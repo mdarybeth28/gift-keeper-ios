@@ -1,26 +1,33 @@
 import SwiftUI
 import UIKit
 
-/// The app's front door: a native tab bar, behind the approval
-/// gate.
+/// The app's front door: a native tab bar, behind the
+/// entitlement gate.
 /// - Signed out / restoring: the tabs themselves show the sign-in
-///   form (People / Still to buy handle it).
-/// - Signed in: the gate asks TWO questions, and either yes opens
-///   the app. (1) Does this device hold a verified Apple
-///   entitlement? (SubscriptionStore — an in-app purchase opens
-///   the app by itself, from inside the binary.) (2) Does the
-///   backend approval check say yes? (ApprovalStore, the web
-///   app's checkApproved() RPC — how people who paid on the
-///   WEBSITE get in; the Stripe webhook lands their row
-///   automatically when the payment finishes.) Neither yes yet
-///   (waiting, or the check itself failed) -> the native paywall
-///   (PaywallView) instead of the tabs, so no gift-list reads
-///   fire for an account that has not paid. (Build 8 change: in
-///   builds 1–7 the backend answer was the ONLY door — App
-///   Review, Guideline 2.5.19, flagged that as a
-///   backend-controlled paywall, so the Apple door now opens on
-///   its own, from inside the binary, and no account — the
-///   demo included — is pre-approved past the paywall.)
+///   form (People / Still to buy handle it). Signing in is an
+///   account action only — it syncs the person's own gift data;
+///   it never grants access by itself.
+/// - Signed in: the gate asks ONE question — does this device
+///   hold a verified Apple entitlement? (SubscriptionStore,
+///   StoreKit 2.) A yes opens the app, from inside the binary,
+///   the moment the entitlement is verified. No entitlement yet
+///   -> the native paywall (PaywallView) instead of the tabs, so
+///   no gift-list reads fire for an account that has not paid.
+///   While the first entitlement check is still running, a brief
+///   "Checking your account…" spinner stands in, so a customer
+///   who already paid never flashes the paywall.
+/// - Build 9 (1.0.5) — App Review, Guideline 2.5.19: builds 1–8
+///   also let a backend approved-emails list open the app (the
+///   web app's current_email_is_approved RPC — how people who
+///   paid on the WEBSITE got in), and build 8's paywall also
+///   carried a website payment link-out. App Review identified
+///   both — "a website card-payment path that bypasses in-app
+///   purchase, and a server-side list that decides who gets in"
+///   — so both are REMOVED: the approval service is deleted
+///   from the binary, the paywall sells only the approved Apple
+///   subscriptions, and the entitlement is the only door. No
+///   account — the demo and the owner included — is
+///   pre-approved past the paywall.
 /// - People: native, reads the real account list.
 /// - Still to buy: native, the cross-person errand list.
 /// - More: native settings rows (the app lock) above the scoped
@@ -40,7 +47,6 @@ import UIKit
 struct RootTabView: View {
     @StateObject private var session = SessionStore()
     @StateObject private var appLock = AppLockManager()
-    @StateObject private var approval = ApprovalStore()
     @StateObject private var subscriptions = SubscriptionStore()
     @StateObject private var giftStore = GiftListStore()
 
@@ -53,7 +59,6 @@ struct RootTabView: View {
         }
         .environmentObject(session)
         .environmentObject(appLock)
-        .environmentObject(approval)
         .environmentObject(subscriptions)
         .environmentObject(giftStore)
         .preferredColorScheme(.light)
@@ -61,14 +66,12 @@ struct RootTabView: View {
             await session.restore()
         }
         .task(id: session.state) {
-            // The gate is asked on sign-in, and stood down on
-            // sign-out. Purchases/restores re-ask it themselves
-            // (see PaywallView).
+            // The entitlement check starts on sign-in, and the
+            // stores stand down on sign-out. Purchases/restores
+            // refresh entitlements themselves (see PaywallView).
             if session.state == .signedIn {
                 subscriptions.start()
-                await approval.check(session: session)
             } else if session.state == .signedOut {
-                approval.reset()
                 subscriptions.reset()
                 giftStore.clear()
             }
@@ -84,26 +87,25 @@ struct RootTabView: View {
         }
     }
 
-    /// The gate itself. A signed-in account enters when EITHER
-    /// door says yes — a verified Apple entitlement on this
-    /// device (subscriptions.hasAppleEntitlement, kept current by
-    /// SubscriptionStore) or the backend approval check (website
-    /// payments). Because both stores are @Published, this view
-    /// re-evaluates the moment a purchase, restore, renewal or
-    /// approval lands — the tabs replace the paywall on their
-    /// own, no restart, no re-ask.
+    /// The gate itself. A signed-in account enters on ONE
+    /// condition: a verified Apple entitlement on this device
+    /// (subscriptions.hasAppleEntitlement, kept current by
+    /// SubscriptionStore). Because the store is @Published, this
+    /// view re-evaluates the moment a purchase, restore or
+    /// renewal lands — the tabs replace the paywall on their
+    /// own, no restart, no re-ask, and no server-side list is
+    /// consulted at any point.
     @ViewBuilder
     private var gateContent: some View {
-        let mayEnter = approval.state == .approved || subscriptions.hasAppleEntitlement
-        if session.state == .signedIn && !mayEnter
-            && (approval.state == .waiting || approval.state == .checkFailed) {
-            PaywallView()
-        } else if session.state == .signedIn && !mayEnter {
-            // Still asking: approval unknown/checking and no
-            // entitlement reported yet. One moment while the
-            // first checks answer; the tabs appear as soon as
-            // either door says yes.
-            ProgressView("Checking your account…")
+        if session.state == .signedIn && !subscriptions.hasAppleEntitlement {
+            if subscriptions.entitlementsChecked {
+                PaywallView()
+            } else {
+                // The first entitlement check is still running.
+                // One moment; the tabs or the paywall appear as
+                // soon as StoreKit answers.
+                ProgressView("Checking your account…")
+            }
         } else {
             TabView {
                 PeopleView()

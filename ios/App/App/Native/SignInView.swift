@@ -196,7 +196,7 @@ struct SignInView: View {
         let outcome = await session.signUp(email: address, thePassword: pw)
         switch outcome {
         case .signedIn:
-            break // The approval gate takes it from here.
+            break // The paywall gate takes it from here.
         case .needsEmailConfirmation:
             notice = "Your password is set! We just sent a confirmation email to \(address) — tap the link in it, then come back and Sign in with the password you just created."
             tab = .signIn
