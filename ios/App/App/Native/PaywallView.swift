@@ -6,18 +6,22 @@ import SwiftUI
 ///
 /// It offers exactly ONE payment door: Apple in-app purchase
 /// (the two approved Gift Keeper Premium subscriptions, loaded
-/// from StoreKit). Build 9 (1.0.5) — App Review, Guideline
-/// 2.5.19: previous builds also offered a "Pay on our website"
-/// link-out to a Stripe payment page, and access could also be
-/// granted by a backend approved-emails list. App Review
-/// identified both — "a website card-payment path that bypasses
-/// in-app purchase, and a server-side list that decides who gets
-/// in" — and both have been removed from the app entirely. This
-/// screen now sells Premium only through Apple, and the app
-/// opens only from a verified StoreKit entitlement (see
-/// RootTabView): when a purchase finishes, the entitlement
-/// refresh opens the app by itself — the brief "finishing
-/// setup" state is just that handoff.
+/// from StoreKit). Previous builds also offered a "Pay on our
+/// website" link-out to a Stripe payment page, and access could
+/// also be granted by a backend approved-emails list. App Review
+/// (Guideline 2.5.19) identified both — "a website card-payment
+/// path that bypasses in-app purchase, and a server-side list
+/// that decides who gets in" — and both stay removed: nothing
+/// on this screen links out to any other way to pay. This
+/// screen sells Premium only through Apple. Access itself has
+/// the second, non-payment door described in RootTabView: a
+/// verified subscription record for the signed-in account
+/// (website/Android purchase, Guideline 3.1.3(b)) — when that
+/// record or a purchase verifies, the gate opens the app by
+/// itself; the brief "finishing setup" state is just that
+/// handoff. The carry-over note below states the sign-in fact
+/// for existing subscribers; it contains no link and sells
+/// nothing.
 ///
 /// Layout (cleaned up for 1.0.4, Mary's word: "cleaner"): one
 /// short header, the plan choices, then restore and sign out.
@@ -32,6 +36,7 @@ struct PaywallView: View {
                 statusSection
                 appleDoor
                 restoreRow
+                carryOverRow
                 signOutRow
             }
             .padding()
@@ -141,6 +146,23 @@ struct PaywallView: View {
             }
             .disabled(subscriptions.isBusy)
             Text("Bought Gift Keeper in the app before? Restore brings the purchase back and opens the app.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// For existing subscribers who paid on another platform:
+    /// a plain statement that their subscription is tied to
+    /// their account, and which email this device is signed in
+    /// as — the fix for the one real mix-up (paid with one
+    /// email, signed in with another). No link, no purchase
+    /// path: signing in is an account action, and the gate
+    /// re-checks the record on every sign-in.
+    private var carryOverRow: some View {
+        VStack(spacing: 6) {
+            Text("Already subscribed on our website or in the Android app? That subscription is on your Gift Keeper account — it counts here too, no paying twice. You're signed in as \(session.currentEmail ?? "your account"); if you paid with a different email, sign out below and sign back in with that one.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

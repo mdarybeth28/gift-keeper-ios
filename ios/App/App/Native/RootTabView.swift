@@ -7,27 +7,36 @@ import UIKit
 ///   form (People / Still to buy handle it). Signing in is an
 ///   account action only — it syncs the person's own gift data;
 ///   it never grants access by itself.
-/// - Signed in: the gate asks ONE question — does this device
-///   hold a verified Apple entitlement? (SubscriptionStore,
-///   StoreKit 2.) A yes opens the app, from inside the binary,
-///   the moment the entitlement is verified. No entitlement yet
-///   -> the native paywall (PaywallView) instead of the tabs, so
-///   no gift-list reads fire for an account that has not paid.
-///   While the first entitlement check is still running, a brief
+/// - Signed in: the gate asks whether this account holds a
+///   verified Gift Keeper subscription, by either of two doors:
+///   (1) a verified Apple entitlement on this device
+///   (SubscriptionStore, StoreKit 2), or (2) an active backend
+///   subscription record for the signed-in account — a
+///   subscription bought on the website or in the Android app,
+///   carried over under Guideline 3.1.3(b) (multiplatform
+///   services). A yes from either door opens the app. Neither
+///   yet -> the native paywall (PaywallView) instead of the
+///   tabs, so no gift-list reads fire for an account that has
+///   not paid. While the checks are still running, a brief
 ///   "Checking your account…" spinner stands in, so a customer
 ///   who already paid never flashes the paywall.
-/// - Build 9 (1.0.5) — App Review, Guideline 2.5.19: builds 1–8
-///   also let a backend approved-emails list open the app (the
-///   web app's current_email_is_approved RPC — how people who
-///   paid on the WEBSITE got in), and build 8's paywall also
-///   carried a website payment link-out. App Review identified
-///   both — "a website card-payment path that bypasses in-app
-///   purchase, and a server-side list that decides who gets in"
-///   — so both are REMOVED: the approval service is deleted
-///   from the binary, the paywall sells only the approved Apple
-///   subscriptions, and the entitlement is the only door. No
-///   account — the demo and the owner included — is
-///   pre-approved past the paywall.
+/// - Access history, stated plainly for App Review: builds 1–8
+///   let a backend approved-emails list open the app, and build
+///   8's paywall also carried a website payment link-out. App
+///   Review (Guideline 2.5.19) identified both — "a website
+///   card-payment path that bypasses in-app purchase, and a
+///   server-side list that decides who gets in" — and both stay
+///   REMOVED: there is no website checkout or payment link
+///   anywhere in this app, and no hand-kept approval list is
+///   consulted. What 1.0.6 restores is subscription
+///   VERIFICATION, a different thing: the backend record is
+///   written only by the payment systems themselves (the Stripe
+///   webhook, live re-verification against Stripe, the Apple
+///   IAP bridge), each row carrying the subscription's real
+///   status and paid-through date from the provider. New iOS
+///   purchases are sold only through Apple in-app purchase,
+///   which is also offered for the same subscription, as
+///   3.1.3(b) requires.
 /// - People: native, reads the real account list.
 /// - Still to buy: native, the cross-person errand list.
 /// - More: native settings rows (the app lock) above the scoped
@@ -71,6 +80,7 @@ struct RootTabView: View {
             // refresh entitlements themselves (see PaywallView).
             if session.state == .signedIn {
                 subscriptions.start()
+                Task { await session.checkSubscriptionRecord() }
             } else if session.state == .signedOut {
                 subscriptions.reset()
                 giftStore.clear()
@@ -87,23 +97,35 @@ struct RootTabView: View {
         }
     }
 
-    /// The gate itself. A signed-in account enters on ONE
-    /// condition: a verified Apple entitlement on this device
-    /// (subscriptions.hasAppleEntitlement, kept current by
-    /// SubscriptionStore). Because the store is @Published, this
-    /// view re-evaluates the moment a purchase, restore or
-    /// renewal lands — the tabs replace the paywall on their
-    /// own, no restart, no re-ask, and no server-side list is
-    /// consulted at any point.
+    /// The gate itself. A signed-in account enters on either of
+    /// the two verified-subscription doors: an Apple entitlement
+    /// on this device (subscriptions.hasAppleEntitlement, kept
+    /// current by SubscriptionStore), or an active backend
+    /// subscription record (session.hasVerifiedSubscription,
+    /// kept current by SessionStore). Both stores are
+    /// @Published, so this view re-evaluates the moment a
+    /// purchase, restore, renewal or record check lands — the
+    /// tabs replace the paywall on their own, no restart, no
+    /// re-ask.
+    private var hasAccess: Bool {
+        subscriptions.hasAppleEntitlement || session.hasVerifiedSubscription
+    }
+
+    private var checksFinished: Bool {
+        subscriptions.entitlementsChecked
+            && session.subscriptionState != .unknown
+            && session.subscriptionState != .checking
+    }
+
     @ViewBuilder
     private var gateContent: some View {
-        if session.state == .signedIn && !subscriptions.hasAppleEntitlement {
-            if subscriptions.entitlementsChecked {
+        if session.state == .signedIn && !hasAccess {
+            if checksFinished {
                 PaywallView()
             } else {
-                // The first entitlement check is still running.
-                // One moment; the tabs or the paywall appear as
-                // soon as StoreKit answers.
+                // The first checks are still running. One moment;
+                // the tabs or the paywall appear as soon as
+                // StoreKit and the subscription record answer.
                 ProgressView("Checking your account…")
             }
         } else {

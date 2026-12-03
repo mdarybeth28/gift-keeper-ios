@@ -7,19 +7,23 @@ import StoreKit
 /// running a purchase, restoring purchases, and reporting the
 /// device's current Apple entitlements.
 ///
-/// ACCESS (build 9 — App Review, Guideline 2.5.19): a verified
-/// entitlement reported by this store is the app's ONLY door.
-/// The gate in RootTabView opens the app when, and only when,
-/// this store reports an entitlement. In builds 1–7 the
-/// entitlement was information only and a backend
-/// approved-emails row was the sole door; build 8 added the
-/// entitlement as a second door alongside that list; App
-/// Review then identified the list itself ("a server-side list
-/// that decides who gets in") and the paywall's website
-/// payment link-out, so in build 9 both are removed entirely —
-/// no server-side list is consulted for access anywhere in
-/// the app, and an Apple purchase opens the app by itself, the
-/// moment the transaction verifies and entitlements refresh.
+/// ACCESS (1.0.6): the gate in RootTabView opens the app on
+/// either of two verified-subscription doors — a verified
+/// entitlement reported by this store (an Apple purchase opens
+/// the app by itself, the moment the transaction verifies and
+/// entitlements refresh), or an active backend subscription
+/// record for the signed-in account (a website/Android
+/// purchase, verified against the payment provider — see
+/// SessionStore.checkSubscriptionRecord and RootTabView's
+/// header for the full, plainly-stated design). In builds 1–7
+/// a backend approved-emails row was the sole door; build 8
+/// added this store's entitlement as a second door alongside
+/// that list and a website payment link-out in the paywall;
+/// App Review (Guideline 2.5.19) identified the list itself
+/// ("a server-side list that decides who gets in") and the
+/// link-out, and both stay removed — no hand-kept list is
+/// consulted anywhere in the app, and nothing in the app
+/// links to an outside payment path.
 ///
 /// APP-ACCOUNT TOKEN: every purchase passes the signed-in Supabase
 /// user id as StoreKit's appAccountToken. Supabase Auth user ids

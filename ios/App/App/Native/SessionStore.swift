@@ -17,6 +17,29 @@ final class SessionStore: ObservableObject {
     @Published private(set) var state: State = .restoring
     @Published var lastError: String?
 
+    /// The cross-platform subscription record check (1.0.6,
+    /// Guideline 3.1.3(b)): whether Gift Keeper's backend holds an
+    /// ACTIVE subscription record for this account — a subscription
+    /// the person bought on the website or in the Android app
+    /// (Stripe) and carried over to this iPhone by signing in with
+    /// the same account. Records are written only by the payment
+    /// systems themselves (the Stripe webhook, live Stripe
+    /// verification, the Apple IAP bridge) — never by a hand-kept
+    /// list. See checkSubscriptionRecord().
+    enum SubscriptionState: Equatable {
+        case unknown
+        case checking
+        case active(source: String?)
+        case inactive
+    }
+
+    @Published private(set) var subscriptionState: SubscriptionState = .unknown
+
+    var hasVerifiedSubscription: Bool {
+        if case .active = subscriptionState { return true }
+        return false
+    }
+
     private var accessToken: String?
     private var accessTokenExpiresAt: Date?
 
@@ -222,6 +245,60 @@ final class SessionStore: ObservableObject {
         state = .signedIn
     }
 
+    struct SubscriptionReply: Decodable {
+        let active: Bool
+        let source: String?
+    }
+
+    /// Ask the backend about this account's subscription record.
+    /// First the record itself (the current_account_subscription
+    /// RPC); if it doesn't answer "active", one live verification
+    /// (the verify-subscription function, which re-checks Stripe
+    /// for this account and writes the record from Stripe's own
+    /// answer). Runs once per sign-in — the gate watches
+    /// subscriptionState, and RootTabView starts this beside the
+    /// StoreKit entitlement check.
+    func checkSubscriptionRecord() async {
+        if subscriptionState == .checking { return }
+        if case .active = subscriptionState { return }
+        subscriptionState = .checking
+        guard let token = await validAccessToken() else {
+            subscriptionState = .inactive
+            return
+        }
+        if await fetchSubscription(url: SupabaseConfig.restURL("rpc/current_account_subscription"), token: token) {
+            return // an active record: the state already says so
+        }
+        // No active record on file: verify live, once.
+        _ = await fetchSubscription(url: SupabaseConfig.functionURL("verify-subscription"), token: token)
+        if case .checking = subscriptionState { subscriptionState = .inactive }
+    }
+
+    /// One round-trip to a subscription endpoint. On an answer,
+    /// sets subscriptionState from the reply and returns whether
+    /// it said "active"; on a network/parse failure, leaves the
+    /// state alone and returns false, so the caller can fall
+    /// through to live verification.
+    private func fetchSubscription(url: URL, token: String) async -> Bool {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        for (key, value) in SupabaseConfig.baseHeaders(accessToken: token) {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+        request.httpBody = Data("{}".utf8)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200, let reply = try? JSONDecoder().decode(SubscriptionReply.self, from: data) else {
+                return false
+            }
+            subscriptionState = reply.active ? .active(source: reply.source) : .inactive
+            return reply.active
+        } catch {
+            return false
+        }
+    }
+
     /// sb.rpc("mark_password_set") — best-effort, as on the web.
     private func markPasswordSet() async {
         guard let token = accessToken else { return }
@@ -247,6 +324,7 @@ final class SessionStore: ObservableObject {
         accessTokenExpiresAt = nil
         currentUserID = nil
         currentEmail = nil
+        subscriptionState = .unknown
         KeychainHelper.clearRefreshToken()
         state = .signedOut
     }
