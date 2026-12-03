@@ -464,9 +464,12 @@ struct PersonDetailView: View {
     }
 
     /// The web's wishRowHtml: photo, name, occasion, note — and
-    /// the three things a wish needs: ✔ Bought it (the web's
-    /// data-mark="purchased"), Edit, Delete. No archive and no
-    /// hiding line: a wish isn't bought or hidden yet.
+    /// ✔ Bought it (the web's data-mark="purchased"). Edit and
+    /// Delete live ONLY inside the item (tap the card to open it;
+    /// the form's Delete asks first) — Mary's rule, 2026-12-03,
+    /// after a stray thumb hit Delete on the card face. No
+    /// archive and no hiding line: a wish isn't bought or hidden
+    /// yet.
     private func wishCardView(_ gift: GiftEntry) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
@@ -489,13 +492,11 @@ struct PersonDetailView: View {
                     Task { await setGiftStatus(gift, status: "purchased") }
                 }
                 .font(.subheadline).fontWeight(.semibold)
-                Button("Edit") { editingGift = gift }
-                    .font(.subheadline)
                 Spacer()
-                Button("Delete", role: .destructive) { confirmDeleteGift = gift }
-                    .font(.subheadline)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { editingGift = gift }
         .giftCard()
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
         .listRowBackground(Color.clear)
