@@ -651,6 +651,19 @@ struct PersonDetailView: View {
                         Text("Tracking: \(tracking)\(gift.carrier.map { $0.isEmpty ? "" : " (\($0))" } ?? "")")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if let url = trackingURL(carrier: gift.carrier, number: tracking) {
+                            Link(destination: url) {
+                                Label("Track package\(gift.carrier.map { $0.isEmpty ? "" : " with \($0)" } ?? "")", systemImage: "truck.box")
+                                    .font(.caption).fontWeight(.semibold)
+                            }
+                        }
+                        if let status = gift.trackingStatus, !status.isEmpty {
+                            Text(status)
+                                .font(.caption2).fontWeight(.semibold)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Theme.soft)
+                                .clipShape(Capsule())
+                        }
                     }
                     if let ship = gift.shippingPhoto, !ship.isEmpty {
                         GiftPhotoView(dataURL: ship, size: 40)
@@ -771,5 +784,22 @@ struct PersonDetailView: View {
         if giftStore.saveState != .failed {
             dismiss()
         }
+    }
+}
+
+/// The web app's trackingUrl, ported link-for-link: the
+/// carrier's own tracking page, or YunTrack for the rest. The
+/// page it opens is where the live shipping updates live —
+/// tapping "Track package" on a gift is how a customer watches
+/// a package move, the same on the web and in this app.
+private func trackingURL(carrier: String?, number: String) -> URL? {
+    let n = number.trimmingCharacters(in: .whitespacesAndNewlines)
+    if n.isEmpty { return nil }
+    let r = n.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? n
+    switch carrier ?? "" {
+    case "USPS": return URL(string: "https://tools.usps.com/go/TrackConfirmAction?tLabels=\(r)")
+    case "UPS": return URL(string: "https://www.ups.com/track?tracknum=\(r)")
+    case "FedEx": return URL(string: "https://www.fedex.com/fedextrack/?trknbr=\(r)")
+    default: return URL(string: "https://www.yuntrack.com/parcelTracking?id=\(r)")
     }
 }
